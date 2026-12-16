@@ -1,0 +1,148 @@
+import json
+
+from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from threading import RLock
+
+import requests
+
+from jsonschema import ValidationError
+
+
+BASE_DIR = Path(__file__).resolve().parent
+STATUS_DIR = BASE_DIR / "data" / "monitor"
+
+KST = ZoneInfo("Asia/Seoul")
+
+LOCK = RLock()
+
+CHANNELS = ("live", "historical")
+
+ERROR_MESSAGES = {
+    "none": "정상적으로 데이터를 조회했습니다.",
+    "timeout": "API 응답 시간이 초과되었습니다.",
+    "auth": "API 접근 권한이 거부되었습니다.",
+    "rate_limit": "API 호출 한도를 초과했습니다.",
+    "offline": "외부 서버에 연결할 수 없습니다.",
+    "schema_error": "응답 데이터 구조가 올바르지 않습니다.",
+    "http_error": "외부 서버가 오류를 반환했습니다.",
+    "internal_error": "내부 처리 중 오류가 발생했습니다.",
+}
+
+
+def classify_error(error):
+
+    if isinstance(error, requests.exceptions.Timeout):
+        return "timeout"
+
+    if isinstance(error, requests.exceptions.HTTPError):
+
+        response = error.response
+
+        status = (
+            response.status_code
+            if response is not None
+            else None
+        )
+
+        if status in (401, 403):
+            return "auth"
+
+        if status == 429:
+            return "rate_limit"
+
+        return "http_error"
+
+    if isinstance(
+        error,
+        requests.exceptions.ConnectionError
+    ):
+        return "offline"
+
+    if isinstance(error, (
+        ValidationError,
+        ValueError,
+        TypeError,
+        KeyError,
+    )):
+        return "schema_error"
+
+    return "internal_error"
+
+
+def status_path(channel):
+
+    if channel not in CHANNELS:
+        raise ValueError("Invalid monitor channel")
+
+    return STATUS_DIR / f"{channel}.json"
+
+
+def load_status(channel):
+
+    path = status_path(channel)
+
+    with LOCK:
+
+        if not path.exists():
+            return {
+                "channel": channel,
+                "freshness": "unknown",
+                "error_code": None,
+                "last_attempt": None,
+                "last_success": None,
+                "message": "아직 모니터링 기록이 없습니다.",
+            }
+
+        return json.loads(
+            path.read_text(encoding="utf-8")
+        )
+
+
+def save_status(channel, error_code="none"):
+
+    with LOCK:
+
+        state = load_status(channel)
+
+        now = datetime.now(KST).isoformat()
+
+        state["last_attempt"] = now
+        state["error_code"] = error_code
+
+        state["message"] = ERROR_MESSAGES.get(
+            error_code,
+            "알 수 없는 오류",
+        )
+
+        if error_code == "none":
+
+            state["freshness"] = "fresh"
+            state["last_success"] = now
+
+        else:
+
+            state["freshness"] = "stale"
+
+        path = status_path(channel)
+
+        path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        temporary = path.with_suffix(".tmp")
+
+        temporary.write_text(
+            json.dumps(
+                state,
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+        temporary.replace(path)
+
+        return state

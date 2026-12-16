@@ -1,0 +1,41 @@
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Original archives and backups
+assets/
+backups/
+*.tar.gz
+*.zip
+
+# Runtime data and evidence
+/data/
+/evidence/
+
+# Database files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+secrets.json
+
+# Temporary files
+*.tmp
+*.log
+*.swp
+
+# Editor settings
+.vscode/
+.idea/

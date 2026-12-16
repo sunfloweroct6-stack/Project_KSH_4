@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>장애 대응 테스트 | T04</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+<main class="container">
+
+    <header>
+        <p class="eyebrow">ALEPH PROJECT / T04</p>
+        <h1>외부 API 장애 대응 테스트</h1>
+        <p class="muted">오늘의 진짜 정보판</p>
+    </header>
+
+    <nav class="mode-nav">
+        <a href="{{ url_for('index') }}">
+            LIVE · 실제 날씨
+        </a>
+
+        <a class="active"
+           href="{{ url_for('replay_page') }}">
+            REPLAY · 장애 테스트
+        </a>
+    </nav>
+
+    <div class="warning">
+        REPLAY · 공식 합성 Fixture 전용 화면<br>
+        아래 데이터는 실제 날씨 정보가 아닙니다.
+        LIVE 데이터베이스와 분리되어 있습니다.
+    </div>
+
+    {% if error %}
+    <div class="warning" role="alert">
+        현재 상태에서 실행할 수 없는 요청입니다.
+        테스트 순서를 확인해 주세요.
+    </div>
+    {% endif %}
+
+    <section class="panel">
+        <h2>현재 데이터 상태</h2>
+
+        <div class="replay-stats">
+
+            <div class="stat-card">
+                <span class="muted">마지막 정상값</span>
+
+                <strong class="temp-min">
+                    {% if state.current_reading %}
+                        {{ state.stored_value }}
+                        {{ state.current_reading.unit }}
+                    {% else %}
+                        --
+                    {% endif %}
+                </strong>
+            </div>
+
+            <div class="stat-card">
+                <span class="muted">데이터 상태</span>
+
+                {% if state.status %}
+                    <strong class="{{ state.status.freshness }}">
+                        {{ state.status.freshness | upper }}
+                    </strong>
+                {% else %}
+                    <strong>대기</strong>
+                {% endif %}
+            </div>
+
+            <div class="stat-card">
+                <span class="muted">오류 코드</span>
+
+                <strong>
+                    {{ state.status.error_code
+                       if state.status else '--' }}
+                </strong>
+            </div>
+
+            <div class="stat-card">
+                <span class="muted">일별 기록 수</span>
+                <strong>{{ state.row_count }}건</strong>
+            </div>
+
+        </div>
+
+        {% if state.status
+              and state.status.freshness == 'stale' %}
+
+        <div class="warning" role="alert">
+            외부 데이터 조회에 실패했습니다.
+
+            {% if state.current_reading %}
+                마지막 정상값과 기존 기록을 유지합니다.
+            {% else %}
+                아직 저장된 정상값이 없습니다.
+            {% endif %}
+        </div>
+
+        {% endif %}
+
+        <dl class="metadata">
+
+            <dt>전일 대비 변화</dt>
+            <dd>
+                {% if state.last_comparison.state == 'comparable' %}
+
+                    {% if state.last_comparison.direction == 'increase' %}
+                        증가 +
+                    {% elif state.last_comparison.direction == 'decrease' %}
+                        감소 -
+                    {% else %}
+                        변화 없음
+                    {% endif %}
+
+                    {{ state.last_comparison.magnitude }}
+                    {{ state.last_comparison.unit }}
+
+                {% else %}
+                    비교 가능한 이전 기록 없음
+                {% endif %}
+            </dd>
+
+            {% if state.current_reading %}
+
+            <dt>출처</dt>
+            <dd>
+                <a href="{{ state.current_reading.source_url }}"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    {{ state.current_reading.source_name }}
+                </a>
+            </dd>
+
+            <dt>출처 시각</dt>
+            <dd>
+                {{ state.current_reading.source_time
+                   or '원천에서 제공하지 않음' }}
+            </dd>
+
+            <dt>조회 시각</dt>
+            <dd>{{ state.current_reading.fetched_at }}</dd>
+
+            <dt>기록 날짜</dt>
+            <dd>{{ state.current_reading.record_date }}</dd>
+
+            <dt>기준 시간대</dt>
+            <dd>{{ state.current_reading.record_timezone }}</dd>
+
+            {% endif %}
+
+            {% if state.last_run %}
+
+            <dt>마지막 Fixture</dt>
+            <dd>{{ state.last_run.fixture_id }}</dd>
+
+            <dt>합성 시계</dt>
+            <dd>{{ state.last_run.virtual_now }}</dd>
+
+            <dt>실행 순서</dt>
+            <dd>{{ state.sequence }}</dd>
+
+            {% if state.last_run.retry_after_seconds is not none %}
+            <dt>재시도 안내</dt>
+            <dd>
+                {{ state.last_run.retry_after_seconds }}초
+                (합성 응답)
+            </dd>
+            {% endif %}
+
+            {% endif %}
+
+        </dl>
+    </section>
+
+    <section class="panel">
+
+        <h2>정상 데이터 저장 테스트</h2>
+
+        <p class="muted">
+            초기화 → D1-A → D1-B → D2 순서로 실행하세요.
+        </p>
+
+        <form class="fixture-buttons"
+              action="{{ url_for('replay_run') }}"
+              method="post">
+
+            <button name="fixture_id"
+                    value="T04-NORMAL-D1-A">
+                D1-A · 최초 저장
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-NORMAL-D1-B">
+                D1-B · 동일 날짜 갱신
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-NORMAL-D2">
+                D2 · 다음 날짜 저장
+            </button>
+
+        </form>
+    </section>
+
+    <section class="panel">
+
+        <h2>외부 API 장애 테스트</h2>
+
+        <p class="muted">
+            각 장애는 초기화 후 D1-A, D1-B를
+            실행한 상태에서 테스트하세요.
+        </p>
+
+        <form class="fixture-buttons"
+              action="{{ url_for('replay_run') }}"
+              method="post">
+
+            <button name="fixture_id"
+                    value="T04-TIMEOUT">
+                응답 시간 초과
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-AUTH-401">
+                인증 거부 · 401
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-RATE-429">
+                호출 제한 · 429
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-OFFLINE">
+                네트워크 오프라인
+            </button>
+
+            <button name="fixture_id"
+                    value="T04-SCHEMA-BREAK">
+                응답 스키마 변경
+            </button>
+
+        </form>
+
+        <form action="{{ url_for('replay_retry') }}"
+              method="post">
+
+            <button class="retry-button"
+                    {% if not state.status
+                       or state.status.freshness != 'stale'
+                       or state.stored_value != 105
+                       or state.row_count != 1 %}
+                    disabled
+                    {% endif %}>
+                다시 시도 · 정상 복구
+            </button>
+
+        </form>
+
+        <p class="muted">
+            복구 검증: D1-A → D1-B → Timeout → 다시 시도
+        </p>
+
+    </section>
+
+    <section class="panel">
+
+        <div class="section-title">
+            <h2>합성 일별 기록</h2>
+            <span class="muted">
+                총 {{ state.row_count }}건
+            </span>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>기록 날짜</th>
+                        <th>저장값</th>
+                        <th>Record ID</th>
+                        <th>조회 시각</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                {% for row in state.daily_readings %}
+                    <tr>
+                        <td>{{ row.record_date }}</td>
+                        <td>
+                            {{ row.normalized_value }}
+                            {{ row.unit }}
+                        </td>
+                        <td>{{ row.record_id }}</td>
+                        <td>{{ row.fetched_at }}</td>
+                    </tr>
+
+                {% else %}
+                    <tr>
+                        <td colspan="4">
+                            저장된 합성 기록이 없습니다.
+                        </td>
+                    </tr>
+                {% endfor %}
+
+                </tbody>
+            </table>
+        </div>
+
+    </section>
+
+    <section class="panel">
+
+        <div class="section-title">
+
+            <a href="{{ url_for('replay_state') }}"
+               target="_blank"
+               rel="noopener noreferrer">
+                현재 상태 JSON 확인
+            </a>
+
+            <form action="{{ url_for('replay_reset') }}"
+                  method="post">
+
+                <button class="reset-button">
+                    REPLAY 초기화
+                </button>
+
+            </form>
+
+        </div>
+
+        <p class="muted">
+            초기화는 합성 테스트 기록만 삭제합니다.
+            실제 날씨 기록에는 영향을 주지 않습니다.
+        </p>
+
+    </section>
+
+    <footer>
+        ALEPH T04 공개 합성 fixture, 원본 그대로<br>
+        합성 날짜와 실제 날짜는 별도로 관리됩니다.
+    </footer>
+
+</main>
+</body>
+</html>

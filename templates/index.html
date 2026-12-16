@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+    <title>오늘의 진짜 정보판 | T04</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<main class="container">
+
+    <header>
+        <p class="eyebrow">ALEPH PROJECT / T04</p>
+        <h1>오늘의 진짜 정보판</h1>
+        <p class="muted">데이터가 안 올 때</p>
+    </header>
+    <nav class="mode-nav">
+        <a class="active" href="{{ url_for('index') }}">
+            LIVE · 실제 날씨
+        </a>
+        <a href="{{ url_for('replay_page') }}">
+            REPLAY · 장애 테스트
+        </a>
+    </nav>
+
+
+    {% include "monitor_panel.html" %}
+
+    <section class="toolbar">
+        <span class="mode">LIVE · 실제 데이터</span>
+
+        <form action="{{ url_for('refresh') }}"
+              method="post">
+            <button type="submit">새로 조회</button>
+        </form>
+    </section>
+
+    {% if error %}
+    <section class="warning" role="alert">
+        데이터 조회에 실패했습니다.
+        이전 저장 기록이 있다면 해당 기록을 표시합니다.
+    </section>
+    {% endif %}
+
+    <section class="panel">
+        <h2>서울 기온</h2>
+        <div class="comparison-box">
+
+            <span class="muted">이전 기록 대비 변화량</span>
+
+            {% if comparison.state == 'comparable' %}
+
+                <strong>
+                    {% if comparison.direction == 'increase' %}
+                        증가 +
+                    {% elif comparison.direction == 'decrease' %}
+                        감소 -
+                    {% else %}
+                        변화 없음
+                    {% endif %}
+
+                    {{ comparison.magnitude }}
+                    {{ comparison.unit }}
+                </strong>
+
+                <small class="muted">
+                    비교 날짜: {{ comparison.previous_date }}
+                </small>
+
+            {% elif comparison.state == 'unit_mismatch' %}
+
+                <strong>단위 불일치</strong>
+
+            {% else %}
+
+                <strong>비교 가능한 이전 기록 없음</strong>
+
+            {% endif %}
+
+        </div>
+
+
+        {% if latest %}
+        <p class="temperature">
+            {{ latest.normalized_value }}
+            {{ latest.unit }}
+        </p>
+
+        <dl class="metadata">
+            <dt>데이터 출처</dt>
+            <dd>
+                <a href="{{ latest.source_url }}"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    {{ latest.source_name }}
+                </a>
+            </dd>
+
+            <dt>출처 시각</dt>
+            <dd>{{ latest.source_time }}</dd>
+
+            <dt>조회 시각</dt>
+            <dd>{{ latest.fetched_at }}</dd>
+
+            <dt>기준 시간대</dt>
+            <dd>{{ latest.record_timezone }}</dd>
+
+            <dt>기록 날짜</dt>
+            <dd>{{ latest.record_date }}</dd>
+        </dl>
+
+        {% else %}
+        <p class="muted">저장된 데이터가 없습니다.</p>
+        {% endif %}
+    </section>
+
+
+    <section class="panel" id="historical">
+        <div class="section-title">
+            <h2>최근 7일 기온 변화</h2>
+
+            <form action="{{ url_for('historical_refresh') }}"
+                  method="post">
+                <button type="submit">
+                    과거 날씨 갱신
+                </button>
+            </form>
+        </div>
+
+        <p class="muted" id="weather-period">
+            과거 날씨 데이터를 불러오는 중입니다.
+        </p>
+
+        {% if historical_error %}
+        <div class="warning" role="alert">
+            과거 날씨 조회 실패.
+            마지막 정상 데이터를 유지합니다.
+        </div>
+        {% endif %}
+
+        <div class="weather-stats">
+            <div class="stat-card">
+                <span class="muted">기간 최고</span>
+                <strong class="temp-max"
+                        id="weather-max">--</strong>
+            </div>
+
+            <div class="stat-card">
+                <span class="muted">기간 평균</span>
+                <strong class="temp-mean"
+                        id="weather-mean">--</strong>
+            </div>
+
+            <div class="stat-card">
+                <span class="muted">기간 최저</span>
+                <strong class="temp-min"
+                        id="weather-min">--</strong>
+            </div>
+        </div>
+
+        <div class="chart-wrap">
+            <svg id="weather-chart"
+                 viewBox="0 0 800 320"
+                 role="img"
+                 aria-label="서울 일별 기온 변화 그래프">
+            </svg>
+        </div>
+
+        <div class="chart-legend">
+            <span class="temp-max">● 최고 기온</span>
+            <span class="temp-mean">● 평균 기온</span>
+            <span class="temp-min">● 최저 기온</span>
+        </div>
+
+        <p id="weather-message"
+           class="muted"
+           role="status"></p>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>날짜</th>
+                        <th>최고 기온</th>
+                        <th>평균 기온</th>
+                        <th>최저 기온</th>
+                    </tr>
+                </thead>
+                <tbody id="weather-table"></tbody>
+            </table>
+        </div>
+
+        <dl class="metadata">
+            <dt>데이터 출처</dt>
+            <dd>
+                <a id="weather-source"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    Open-Meteo
+                </a>
+            </dd>
+
+            <dt>마지막 조회</dt>
+            <dd id="weather-fetched">--</dd>
+
+            <dt>데이터 종류</dt>
+            <dd>과거 모델 기반 기온 데이터</dd>
+
+            <dt>기준 시간대</dt>
+            <dd>Asia/Seoul</dd>
+        </dl>
+    </section>
+
+    <section class="panel">
+        <div class="section-title">
+            <h2>일별 기록</h2>
+            <span class="muted">총 {{ total }}건</span>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>기록 날짜</th>
+                        <th>기온</th>
+                        <th>출처 시각</th>
+                        <th>조회 시각</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                {% for row in history %}
+                    <tr>
+                        <td>{{ row.record_date }}</td>
+                        <td>
+                            {{ row.normalized_value }}
+                            {{ row.unit }}
+                        </td>
+                        <td>{{ row.source_time }}</td>
+                        <td>{{ row.fetched_at }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="4">
+                            저장된 기록이 없습니다.
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <footer>
+        Open-Meteo · 모델 기반 기온 데이터<br>
+        모든 일별 기록은 Asia/Seoul 기준입니다.
+    </footer>
+
+</main>
+
+<script src="{{ url_for('static', filename='weather-chart.js') }}"
+        defer></script>
+</body>
+</html>
