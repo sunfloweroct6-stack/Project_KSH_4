@@ -203,6 +203,33 @@ def monitor_status():
     })
 
 
+
+from evaluation import load_evaluation
+
+
+@app.get("/evaluation")
+def evaluation_page():
+    try:
+        data = load_evaluation()
+    except (OSError, ValueError, KeyError):
+        return "평가용 기록을 확인할 수 없습니다.", 503
+
+    return render_template(
+        "evaluation.html",
+        data=data,
+    )
+
+
+@app.get("/api/evaluation")
+def evaluation_api():
+    try:
+        return jsonify(load_evaluation())
+    except (OSError, ValueError, KeyError):
+        return jsonify({
+            "error": "evaluation_unavailable"
+        }), 503
+
+
 if __name__ == "__main__":
     app.run(
         host="127.0.0.1",
