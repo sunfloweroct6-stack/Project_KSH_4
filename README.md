@@ -116,7 +116,13 @@ http://127.0.0.1:5000/
 python tests/test_replay.py
 python tests/test_monitor.py
 python tests/test_monitor_web.py
+python tests/test_resilience.py
+python tests/test_auto_collect.py
+python tests/test_concurrency.py
 ```
+
+`test_replay.py`는 Replay 데이터를 초기화하므로
+원본이 아닌 복사본에서 실행합니다.
 
 ## 9. 공식 합성 테스트 자료
 
@@ -128,10 +134,29 @@ ALEPH T04 공개 합성 fixture, 원본 그대로
 
 ## 10. 구현 범위
 
-API 모니터링은 수동 조회 요청의 결과를 기준으로 합니다.
+API 모니터링은 수동 조회(대시보드 새로고침)와
+자동 수집(`auto_collect.py`) 양쪽의 결과를 기준으로 합니다.
 
 외부 API 조회에 실패하면 오류 상태를 표시하고
 기존 정상 데이터를 유지합니다.
 
-상시 백그라운드 감시 시스템은 포함하지 않습니다.
+## 11. 자동 수집 및 복구 (T05)
 
+```bash
+python auto_collect.py                  # 1시간 간격, 종료: Ctrl+C
+python auto_collect.py --interval 1800  # 간격 변경 (최소 60초)
+python auto_collect.py --max-cycles 3   # 3회 시도 후 종료
+```
+
+| 오류 | 재시도 정책 |
+|---|---|
+| timeout, offline, http_error, internal_error | 30초 시작, 2배씩 증가, 최대 15분, ±20% 지터 |
+| rate_limit | 5분 시작, 2배씩 증가, 최대 1시간 |
+| auth, schema_error | 재시도로 해결되지 않으므로 30분 간격 저속 확인 |
+| 성공 | 기본 간격으로 복귀, 복구 기록 |
+
+- 실패해도 DB에 쓰지 않으므로 마지막 정상 데이터가 유지됩니다.
+- 재시작해도 이전 장애의 남은 대기 시간을 지킵니다.
+- 중복 실행은 종료 코드 3으로 거부됩니다.
+- SIGINT/SIGTERM 시 진행 중인 수집을 마치고 종료합니다(코드 0).
+- 상태 파일은 프로세스 간 파일 잠금으로 보호됩니다(Linux/macOS).

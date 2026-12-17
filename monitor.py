@@ -1,9 +1,16 @@
 import json
+import os
 
+from contextlib import contextmanager
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from threading import RLock
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None
 
 import requests
 
@@ -82,6 +89,31 @@ def classify_error(error):
     return "internal_error"
 
 
+@contextmanager
+def file_lock(name):
+    """
+    Cross-process exclusive lock (POSIX flock).
+
+    RLock only protects threads of one process; Flask and the
+    auto collector are separate processes sharing the same files.
+    The lock is released automatically if the holder dies.
+    """
+
+    if fcntl is None:
+        yield
+        return
+
+    STATUS_DIR.mkdir(parents=True, exist_ok=True)
+
+    with open(STATUS_DIR / f"{name}.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def status_path(channel):
 
     if channel not in CHANNELS:
@@ -117,7 +149,9 @@ def load_status(channel):
 
 def save_status(channel, error_code="none"):
 
-    with LOCK:
+    status_path(channel)  # validate channel before locking
+
+    with LOCK, file_lock(channel):
 
         state = load_status(channel)
 
@@ -160,17 +194,21 @@ def save_status(channel, error_code="none"):
             exist_ok=True,
         )
 
-        temporary = path.with_suffix(".tmp")
+        temporary = path.with_suffix(f".{os.getpid()}.tmp")
 
-        temporary.write_text(
-            json.dumps(
-                state,
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
+        try:
+            temporary.write_text(
+                json.dumps(
+                    state,
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
 
-        temporary.replace(path)
+            temporary.replace(path)
+
+        finally:
+            temporary.unlink(missing_ok=True)
 
         return state
