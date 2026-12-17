@@ -31,6 +31,17 @@ ERROR_MESSAGES = {
 }
 
 
+
+RESILIENCE_DEFAULTS = {
+    "consecutive_failures": 0,
+    "total_failures": 0,
+    "outage_started_at": None,
+    "last_failure": None,
+    "last_recovery": None,
+    "recovery_count": 0,
+}
+
+
 def classify_error(error):
 
     if isinstance(error, requests.exceptions.Timeout):
@@ -87,6 +98,7 @@ def load_status(channel):
 
         if not path.exists():
             return {
+                **RESILIENCE_DEFAULTS,
                 "channel": channel,
                 "freshness": "unknown",
                 "error_code": None,
@@ -95,9 +107,12 @@ def load_status(channel):
                 "message": "아직 모니터링 기록이 없습니다.",
             }
 
-        return json.loads(
-            path.read_text(encoding="utf-8")
-        )
+        return {
+            **RESILIENCE_DEFAULTS,
+            **json.loads(
+                path.read_text(encoding="utf-8")
+            ),
+        }
 
 
 def save_status(channel, error_code="none"):
@@ -118,12 +133,25 @@ def save_status(channel, error_code="none"):
 
         if error_code == "none":
 
+            if state["freshness"] == "stale":
+                state["last_recovery"] = now
+                state["recovery_count"] += 1
+
             state["freshness"] = "fresh"
             state["last_success"] = now
+            state["consecutive_failures"] = 0
+            state["outage_started_at"] = None
 
         else:
 
             state["freshness"] = "stale"
+
+            if state["outage_started_at"] is None:
+                state["outage_started_at"] = now
+
+            state["consecutive_failures"] += 1
+            state["total_failures"] += 1
+            state["last_failure"] = now
 
         path = status_path(channel)
 
