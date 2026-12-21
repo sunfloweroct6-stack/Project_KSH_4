@@ -1,11 +1,17 @@
+import hmac
+import os
+
 from flask import (
     Flask,
+    abort,
     render_template,
     redirect,
     url_for,
     jsonify,
     request,
 )
+
+import collect_live
 
 from live_adapter import fetch_live_reading
 
@@ -67,6 +73,42 @@ def refresh():
         )
 
     return redirect(url_for("index"))
+
+
+@app.post("/api/collect")
+def api_collect():
+    """
+    Trigger one collection (used by an external scheduler).
+
+    Disabled (404) unless T05_COLLECT_TOKEN is configured on the server.
+    The caller must send the same value in the X-Collect-Token header.
+    Failures never overwrite stored readings (collect_once guarantee).
+    """
+
+    secret = os.environ.get("T05_COLLECT_TOKEN", "")
+
+    if not secret:
+        abort(404)
+
+    supplied = request.headers.get("X-Collect-Token", "")
+
+    if not hmac.compare_digest(
+        supplied.encode("utf-8"),
+        secret.encode("utf-8"),
+    ):
+        abort(401)
+
+    state = collect_live.collect_once()
+
+    return jsonify({
+        "ok": state.get("error_code") == "none",
+        "error_code": state.get("error_code"),
+        "freshness": state.get("freshness"),
+        "consecutive_failures": state.get("consecutive_failures", 0),
+        "total_failures": state.get("total_failures", 0),
+        "recovery_count": state.get("recovery_count", 0),
+        "last_success": state.get("last_success"),
+    })
 
 
 @app.get("/api/live/history")

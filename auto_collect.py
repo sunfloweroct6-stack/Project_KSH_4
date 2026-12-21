@@ -19,6 +19,7 @@ import logging
 import random
 import signal
 import sys
+import time
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -42,6 +43,7 @@ PERSISTENT = frozenset({"auth", "schema_error"})
 
 EXIT_OK = 0
 EXIT_ALREADY_RUNNING = 3
+EXIT_NOT_RECOVERED = 4
 
 
 @dataclass(frozen=True)
@@ -123,19 +125,31 @@ def startup_delay(policy, now=None):
     return max(next_delay(code, failures, policy) - elapsed, 0.0)
 
 
-def run(
+def run(*args, **kwargs):
+    """Collect until stopped.  Returns the number of attempts made."""
+
+    return run_detailed(*args, **kwargs)[0]
+
+
+def run_detailed(
     policy=None,
     stop=None,
     max_cycles=None,
     collect=None,
     wait=None,
     rng=None,
+    until_success=False,
+    max_runtime=None,
+    clock=time.monotonic,
 ):
     """
-    Collect until stopped.  Returns the number of attempts made.
+    Collect until stopped.  Returns (attempts, last_error_code).
 
-    stop   : threading.Event; set it to finish after the current attempt.
-    wait   : wait(seconds) -> True if stopped.  Injectable for tests.
+    stop          : threading.Event; set it to finish after the current attempt.
+    wait          : wait(seconds) -> True if stopped.  Injectable for tests.
+    until_success : finish after the first successful collection (for a
+                    scheduler that starts one run per day).
+    max_runtime   : give up instead of waiting past this many seconds.
     """
 
     policy = policy or Policy()
@@ -149,8 +163,11 @@ def run(
 
     local_failures = 0
     attempts = 0
+    code = None
+    started = clock()
 
-    delay = startup_delay(policy)
+    # A scheduler-started run should try immediately.
+    delay = 0.0 if until_success else startup_delay(policy)
 
     if delay > 0:
         LOGGER.info(
@@ -159,7 +176,7 @@ def run(
         )
 
         if wait(delay):
-            return attempts
+            return attempts, code
 
     while not stop.is_set():
 
@@ -212,13 +229,27 @@ def run(
             delay,
         )
 
+        if until_success and code == "none":
+            break
+
         if max_cycles is not None and attempts >= max_cycles:
+            break
+
+        if (
+            max_runtime is not None
+            and clock() - started + delay > max_runtime
+        ):
+            LOGGER.error(
+                "Still failing (%s); giving up after %.0fs.",
+                code,
+                clock() - started,
+            )
             break
 
         if wait(delay):
             break
 
-    return attempts
+    return attempts, code
 
 
 class SingleInstance:
@@ -291,6 +322,19 @@ def main(argv=None):
         help="stop after N attempts (default: run until stopped)",
     )
 
+    parser.add_argument(
+        "--until-success",
+        action="store_true",
+        help="exit after the first successful collection",
+    )
+
+    parser.add_argument(
+        "--max-runtime",
+        type=float,
+        default=None,
+        help="give up when the next retry would exceed N seconds",
+    )
+
     args = parser.parse_args(argv)
 
     if args.interval < 60:
@@ -309,10 +353,12 @@ def main(argv=None):
     previous = install_signal_handlers(stop)
 
     try:
-        attempts = run(
+        attempts, code = run_detailed(
             policy=Policy(interval=args.interval),
             stop=stop,
             max_cycles=args.max_cycles,
+            until_success=args.until_success,
+            max_runtime=args.max_runtime,
         )
 
     finally:
@@ -322,6 +368,9 @@ def main(argv=None):
         lock.__exit__(None, None, None)
 
     print(f"[INFO] Stopped after {attempts} attempt(s).")
+
+    if args.until_success and code != "none":
+        return EXIT_NOT_RECOVERED
 
     return EXIT_OK
 

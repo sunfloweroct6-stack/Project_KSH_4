@@ -1,0 +1,39 @@
+name: Scheduled collection
+
+# Calls the dashboard's token-protected /api/collect endpoint and retries
+# with back-off until a collection succeeds.  The token is a repository
+# secret (Settings > Secrets and variables > Actions > T05_COLLECT_TOKEN).
+# GitHub may delay scheduled runs, and disables schedules in public
+# repositories after 60 days without repository activity.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t05-collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - run: python scripts/remote_collect.py
+        env:
+          T05_COLLECT_URL: https://gyuna.pythonanywhere.com
+          T05_COLLECT_TOKEN: ${{ secrets.T05_COLLECT_TOKEN }}
+          T05_COLLECT_MAX_MINUTES: "45"

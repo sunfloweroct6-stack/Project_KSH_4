@@ -34,6 +34,24 @@
                 <dt>마지막 정상 조회</dt>
                 <dd>{{ status.last_success or '--' }}</dd>
 
+                <dt>연속 실패</dt>
+                <dd>{{ status.consecutive_failures or 0 }}회</dd>
+
+                <dt>누적 실패</dt>
+                <dd>{{ status.total_failures or 0 }}회</dd>
+
+                <dt>장애 시작</dt>
+                <dd>{{ status.outage_started_at or '--' }}</dd>
+
+                <dt>마지막 실패</dt>
+                <dd>{{ status.last_failure or '--' }}</dd>
+
+                <dt>마지막 복구</dt>
+                <dd>{{ status.last_recovery or '--' }}</dd>
+
+                <dt>복구 횟수</dt>
+                <dd>{{ status.recovery_count or 0 }}회</dd>
+
             </dl>
 
             <p class="monitor-message">
